@@ -369,13 +369,15 @@ task.spawn(function()
     end
 end)
 
---// 7. Auto Equip Enchants (Highest Tier, Unequip mismatched/lower tier)
+--// 7. Auto Equip Enchants (Highest Tier, Unequip mismatched/lower tier; {} = disabled)
 task.spawn(function()
     while task.wait(4) do
         pcall(function()
+            local desired = getgenv().Config.Enchants
+            if not desired or #desired == 0 then return end
+
             local maxSlots = EnchantCmds.GetMaxEquippedEnchants() or 1
             local equipped = EnchantCmds.GetEquipped() or {}
-            local desired = getgenv().Config.Enchants or {}
 
             local function getBestAvailableUID(enchantId, excludeUIDs)
                 local owned = EnchantCmds.Get(enchantId)
@@ -530,7 +532,66 @@ task.spawn(function()
     end
 end)
 
---// 10. Auto Use TNT Crate, Lucky Block, Coin Jar, Comet
+--// 10. Auto Use TNT Crate, Smart Lucky Block (Layered), Coin Jar, Comet
+local isProcessingLuckyBlock = false
+
+local function clearLuckyBlockLayer(breakableID, maxDistance, waitAfterClear, waitAfterHit)
+    maxDistance = maxDistance or 300
+    waitAfterClear = waitAfterClear or 0.6
+    waitAfterHit = waitAfterHit or 0.05
+
+    local hrp = getHRP()
+    if not hrp then return end
+
+    local things = Workspace:FindFirstChild("__THINGS")
+    local breakables = things and things:FindFirstChild("Breakables")
+    if not breakables then return end
+
+    local startT = os.clock()
+    repeat
+        local count = 0
+        for _, v in ipairs(breakables:GetChildren()) do
+            if v:IsA("Model") and v:GetAttribute("BreakableID") == breakableID then
+                local pos = v:GetPivot().Position
+                if (pos - hrp.Position).Magnitude <= maxDistance then
+                    Network.Fire("Breakables_PlayerDealDamage", v.Name)
+                    count += 1
+                end
+            end
+        end
+        if count > 0 then
+            task.wait(waitAfterHit)
+        end
+    until count == 0 or (os.clock() - startT) > 15
+
+    if waitAfterClear > 0 then
+        task.wait(waitAfterClear)
+    end
+end
+
+local function spawnAndClearLuckyBlock(uid)
+    if isProcessingLuckyBlock then return false end
+    isProcessingLuckyBlock = true
+
+    local ok, err = pcall(function()
+        local res = Network.Invoke("MiniLuckyBlock_Consume", uid)
+        log("Spawned Mini Lucky Block -> " .. tostring(res))
+        if res then
+            task.wait(1.5)
+            clearLuckyBlockLayer("Lucky Block Large", 300, 0.8, 0.1)
+            clearLuckyBlockLayer("Lucky Block Medium", 300, 0.6, 0.08)
+            clearLuckyBlockLayer("Lucky Block Small", 300, 0.0, 0.05)
+            log("Cleared all Lucky Block layers (Large -> Medium -> Small)")
+        end
+    end)
+
+    isProcessingLuckyBlock = false
+    if not ok then
+        log("Lucky Block error: " .. tostring(err))
+    end
+    return ok
+end
+
 task.spawn(function()
     while task.wait(5) do
         pcall(function()
@@ -547,9 +608,8 @@ task.spawn(function()
                     local ok = Network.Invoke("TNT_Crate_Consume", uid)
                     log("Used TNT Crate -> " .. tostring(ok))
                     task.wait(5)
-                elseif item.id == "Mini Lucky Block" and autoUseSet["MiniLuckyBlock"] then
-                    local ok = Network.Invoke("MiniLuckyBlock_Consume", uid)
-                    log("Used Mini Lucky Block -> " .. tostring(ok))
+                elseif (item.id == "Mini Lucky Block" or item.id == "MiniLuckyBlock") and autoUseSet["MiniLuckyBlock"] then
+                    spawnAndClearLuckyBlock(uid)
                     task.wait(0.5)
                 elseif (item.id == "Basic Coin Jar" or item.id == "Giant Coin Jar" or item.id == "Magic Coin Jar") and autoUseSet["CoinJar"] then
                     local ok = Network.Invoke("CoinJar_Spawn", uid)
