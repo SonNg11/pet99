@@ -1,0 +1,637 @@
+repeat task.wait() until game:IsLoaded()
+
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
+local Workspace = game:GetService("Workspace")
+local LocalPlayer = Players.LocalPlayer
+
+local Library = ReplicatedStorage:WaitForChild("Library")
+local Client = Library:WaitForChild("Client")
+local Directory = require(Library:WaitForChild("Directory"))
+
+local Network = require(Client:WaitForChild("Network"))
+local Save = require(Client:WaitForChild("Save"))
+local ZoneCmds = require(Client:WaitForChild("ZoneCmds"))
+local ZonesUtil = require(Library:WaitForChild("Util"):WaitForChild("ZonesUtil"))
+local EggCmds = require(Client:WaitForChild("EggCmds"))
+local PotionCmds = require(Client:WaitForChild("PotionCmds"))
+local FruitCmds = require(Client:WaitForChild("FruitCmds"))
+local EnchantCmds = require(Client:WaitForChild("EnchantCmds"))
+local EnchantItem = require(Library:WaitForChild("Items"):WaitForChild("EnchantItem"))
+local ZoneFlagCmds = require(Client:WaitForChild("ZoneFlagCmds"))
+local FlexibleFlagCmds = require(Client:WaitForChild("FlexibleFlagCmds"))
+local SprinklerCmds = require(Client:WaitForChild("SprinklerCmds"))
+local MasteryCmds = require(Client:WaitForChild("MasteryCmds"))
+local LootboxCmds = require(Client:WaitForChild("LootboxCmds"))
+
+local function log(msg)
+    print("[PS99-Auto] " .. tostring(msg))
+end
+
+log("Script started!")
+
+--// 0. Load Stats GUI concurrently
+task.spawn(function()
+    pcall(function()
+        loadstring(game:HttpGet("https://raw.githubusercontent.com/SonNg20/Pet99/refs/heads/main/GUI"))()
+    end)
+end)
+
+--// 0.5 Anti-AFK
+pcall(function()
+    local VirtualUser = game:GetService("VirtualUser")
+    local rng = Random.new()
+    local playerScripts = LocalPlayer:WaitForChild("PlayerScripts", 5)
+    local scriptsFolder = playerScripts and playerScripts:WaitForChild("Scripts", 5)
+    local coreFolder = scriptsFolder and scriptsFolder:WaitForChild("Core", 5)
+    local idleScript = coreFolder and coreFolder:FindFirstChild("Idle Tracking")
+    if idleScript then
+        idleScript.Enabled = false
+    end
+
+    if hookfunction then
+        local oldFire
+        oldFire = hookfunction(Network.Fire, function(eventName, ...)
+            if eventName == "Idle Tracking: Update Timer" or eventName == "Move Server" then
+                return
+            end
+            return oldFire(eventName, ...)
+        end)
+    end
+
+    task.spawn(function()
+        while true do
+            task.wait(rng:NextInteger(35, 70))
+            pcall(function()
+                Network.Fire("Idle Tracking: Stop Timer")
+                Network.Fire("Idle Tracking: Focus Changed", true)
+            end)
+        end
+    end)
+
+    if getconnections then
+        for _, connection in getconnections(LocalPlayer.Idled) do
+            pcall(function() connection:Disable() end)
+            pcall(function() connection:Disconnect() end)
+        end
+    end
+
+    LocalPlayer.Idled:Connect(function()
+        pcall(function()
+            VirtualUser:CaptureController()
+            VirtualUser:ClickButton2(Vector2.zero)
+        end)
+        Network.Fire("Idle Tracking: Stop Timer")
+    end)
+    log("Anti-AFK enabled")
+end)
+
+--// 1. FPS Cap & CPUSaver (after 13s)
+if getgenv().Config.FPSCap and setfpscap then
+    pcall(setfpscap, getgenv().Config.FPSCap)
+end
+
+if getgenv().Config.CPUSaver then
+    task.spawn(function()
+        task.wait(13)
+        pcall(function()
+            loadstring(game:HttpGet("https://raw.githubusercontent.com/SonNg20/DeepSeaComunity/refs/heads/main/FPS"))()
+        end)
+        log("CPUSaver activated after 13s")
+    end)
+end
+
+--// Helper: Safe HumanoidRootPart
+local function getHRP()
+    local char = LocalPlayer.Character or LocalPlayer.CharacterAdded:Wait()
+    return char:WaitForChild("HumanoidRootPart", 5)
+end
+
+--// Helper: Get Breakzone CFrame (inside BREAK_ZONES)
+local function getBreakZoneCFrame(zoneId)
+    local breakZones = ZonesUtil.GetBreakableZones(zoneId)
+    if breakZones then
+        local part = breakZones:IsA("BasePart") and breakZones or breakZones:FindFirstChildWhichIsA("BasePart", true)
+        if part then
+            return part.CFrame + Vector3.new(0, 5, 0)
+        end
+    end
+    local spawns = ZonesUtil.GetBreakableSpawns(zoneId)
+    if spawns then
+        local part = spawns:FindFirstChildWhichIsA("BasePart", true)
+        if part then
+            return part.CFrame + Vector3.new(0, 5, 0)
+        end
+    end
+    return nil
+end
+
+--// 2. Disable & Hide Egg Animation (Original)
+local hookedEggTables = setmetatable({}, { __mode = "k" })
+local function hookEggAnimations()
+    if type(getgc) ~= "function" then return end
+    pcall(function()
+        for _, v in pairs(getgc(true)) do
+            if type(v) == "table" and not hookedEggTables[v] then
+                if rawget(v, "PlayEggAnimation") or rawget(v, "OpenEgg") or rawget(v, "PlayHatch") or rawget(v, "ShowEgg") then
+                    hookedEggTables[v] = true
+                    for _, fnName in ipairs({ "PlayEggAnimation", "OpenEgg", "PlayHatch", "ShowEgg" }) do
+                        if type(rawget(v, fnName)) == "function" then
+                            rawset(v, fnName, function() return end)
+                        end
+                    end
+                end
+            end
+        end
+    end)
+end
+
+task.spawn(function()
+    while task.wait(3) do
+        hookEggAnimations()
+    end
+end)
+
+task.spawn(function()
+    while task.wait(0.05) do
+        pcall(function()
+            local cam = Workspace.CurrentCamera
+            local char = LocalPlayer.Character
+            if cam and char and char:FindFirstChild("Humanoid") and cam.CameraType == Enum.CameraType.Scriptable then
+                cam.CameraType = Enum.CameraType.Custom
+                cam.CameraSubject = char.Humanoid
+            end
+            local playerGui = LocalPlayer:FindFirstChild("PlayerGui")
+            if playerGui then
+                for _, n in ipairs({ "EggOpenAnimation", "EggHatch", "HatchUI" }) do
+                    local g = playerGui:FindFirstChild(n)
+                    if g then
+                        if g:IsA("ScreenGui") then g.Enabled = false end
+                        for _, c in ipairs(g:GetChildren()) do
+                            if c:IsA("GuiObject") then
+                                c.Position = UDim2.new(9999, 0, 9999, 0)
+                                c.Visible = false
+                            end
+                        end
+                    end
+                end
+                for _, uN in ipairs({ "Main", "MainUI", "HUD", "Bottom", "Right", "Left" }) do
+                    local mG = playerGui:FindFirstChild(uN)
+                    if mG and mG:IsA("ScreenGui") and not mG.Enabled then
+                        mG.Enabled = true
+                    end
+                end
+            end
+        end)
+    end
+end)
+
+--// 3. Auto Collect & Hide Orbs / Lootbags + Inf Pet Speed (Integrated)
+pcall(function()
+    local OrbClass = require(Client:WaitForChild("OrbCmds"):WaitForChild("Orb"))
+    if type(OrbClass) == "table" and not rawget(OrbClass, "__orbHideStub") then
+        local dummyFn = function() end
+        local mt = {
+            __index = {
+                RenderStepped = function(self) if self._destroyed then return false end self._collected = true return false end,
+                Destroy = function(self) self._destroyed = true end,
+                RenderParticles = dummyFn,
+                Combine = function() return false end,
+            },
+        }
+        OrbClass.new = function(id)
+            return setmetatable({ _id = id, _destroyed = false, _collected = false, _combinedIds = {} }, mt)
+        end
+        rawset(OrbClass, "__orbHideStub", true)
+    end
+end)
+
+task.spawn(function()
+    while task.wait(0.25) do
+        pcall(function()
+            local things = Workspace:FindFirstChild("__THINGS")
+            if not things then return end
+
+            local orbs = things:FindFirstChild("Orbs")
+            if orbs then
+                local orbIds = {}
+                for _, orb in ipairs(orbs:GetChildren()) do
+                    table.insert(orbIds, orb.Name)
+                    if orb:IsA("BasePart") then orb.Transparency = 1 orb.CanCollide = false end
+                end
+                if #orbIds > 0 then
+                    Network.Fire("Orbs: Collect", orbIds)
+                end
+            end
+
+            local lootbags = things:FindFirstChild("Lootbags")
+            if lootbags then
+                local bagIds = {}
+                for _, bag in ipairs(lootbags:GetChildren()) do
+                    table.insert(bagIds, bag.Name)
+                    if bag:IsA("BasePart") then bag.Transparency = 1 bag.CanCollide = false end
+                end
+                if #bagIds > 0 then
+                    Network.Fire("Lootbags_Claim", bagIds)
+                end
+            end
+        end)
+    end
+end)
+
+if getgenv().Config.Infpetspeed then
+    pcall(function()
+        local playerPet = require(Client:WaitForChild("PlayerPet"))
+        if hookfunction and type(playerPet.CalculateSpeedMultiplier) == "function" then
+            hookfunction(playerPet.CalculateSpeedMultiplier, function()
+                return 9999
+            end)
+            log("Enabled Inf Pet Speed (PlayerPet.CalculateSpeedMultiplier)")
+        end
+    end)
+end
+
+--// 4. Auto Buy Zone 1 -> 99 (World 1 Only, No World 2)
+local MAX_WORLD1_ZONE = 99
+task.spawn(function()
+    while task.wait(1) do
+        pcall(function()
+            local _, maxZoneDir = ZoneCmds.GetMaxOwnedZone()
+            local currentNum = maxZoneDir and maxZoneDir.ZoneNumber or 1
+
+            if currentNum < MAX_WORLD1_ZONE then
+                local nextId, nextDir = ZoneCmds.GetNextZone()
+                if nextId and nextDir and nextDir.ZoneNumber <= MAX_WORLD1_ZONE and nextDir.WorldNumber == 1 then
+                    if ZoneCmds.HasCompletedNextZoneQuests() then
+                        local ok = Network.Invoke("Zones_RequestPurchase", nextId)
+                        if ok then log("Purchased Zone: " .. tostring(nextId)) end
+                    end
+                end
+            end
+        end)
+    end
+end)
+
+--// 5. Auto Teleport to Breakzone of Highest Unlocked Zone (<= 99) & Farm
+task.spawn(function()
+    while task.wait(0.2) do
+        pcall(function()
+            local targetZoneId, targetZoneDir = ZoneCmds.GetMaxOwnedZone()
+            if not targetZoneDir or targetZoneDir.ZoneNumber > MAX_WORLD1_ZONE then
+                targetZoneId, targetZoneDir = ZonesUtil.GetZoneFromNumber(MAX_WORLD1_ZONE)
+            end
+            if not targetZoneId then return end
+
+            local hrp = getHRP()
+            local targetCF = getBreakZoneCFrame(targetZoneId)
+            if not targetCF then
+                local ok, folder = pcall(ZonesUtil.GetFolder, targetZoneId)
+                local persistent = ok and folder and folder:FindFirstChild("PERSISTENT")
+                local tp = persistent and persistent:FindFirstChild("Teleport")
+                if hrp and tp and tp:IsA("BasePart") then
+                    hrp.CFrame = tp.CFrame + Vector3.new(0, 5, 0)
+                    log("Teleported to Zone Pad: " .. tostring(targetZoneId))
+                    task.wait(0.8)
+                    targetCF = getBreakZoneCFrame(targetZoneId)
+                end
+            end
+            if hrp and targetCF then
+                -- Move closer to egg while staying inside breakzone
+                local things = Workspace:FindFirstChild("__THINGS")
+                local eggsFolder = things and things:FindFirstChild("Eggs")
+                if eggsFolder then
+                    local nearestEgg, minDist = nil, 250
+                    for _, egg in ipairs(eggsFolder:GetChildren()) do
+                        local p = egg:IsA("Model") and egg.PrimaryPart or egg:FindFirstChildWhichIsA("BasePart", true)
+                        if p then
+                            local d = (p.Position - targetCF.Position).Magnitude
+                            if d < minDist then
+                                minDist = d
+                                nearestEgg = p
+                            end
+                        end
+                    end
+                    if nearestEgg then
+                        local dir = (nearestEgg.Position - targetCF.Position)
+                        local flatDir = Vector3.new(dir.X, 0, dir.Z)
+                        if flatDir.Magnitude > 1 then
+                            targetCF = CFrame.new(targetCF.Position + flatDir.Unit * math.min(flatDir.Magnitude * 0.45, 35))
+                        end
+                    end
+                end
+                if (hrp.Position - targetCF.Position).Magnitude > 40 then
+                    hrp.CFrame = targetCF
+                    log("Teleported to Breakzone (near Egg): " .. tostring(targetZoneId))
+                    task.wait(0.3)
+                end
+            end
+
+            local things = Workspace:FindFirstChild("__THINGS")
+            local breakables = things and things:FindFirstChild("Breakables")
+            if not breakables then return end
+
+            for _, brk in ipairs(breakables:GetChildren()) do
+                if brk:GetAttribute("ParentID") == targetZoneId then
+                    Network.Fire("Breakables_PlayerDealDamage", brk.Name)
+                end
+            end
+        end)
+    end
+end)
+
+--// 6. Auto Hatch Best Unlocked Egg
+task.spawn(function()
+    while task.wait(1) do
+        pcall(function()
+            local maxHatch = EggCmds.GetMaxHatch() or 1
+            local maxEggNum = EggCmds.GetHighestEggNumberAvailable() or 1
+            local bestEggId = nil
+            local bestEggNum = 0
+
+            for eggId, eggDir in pairs(Directory.Eggs) do
+                local num = eggDir.eggNumber or eggDir.EggNumber
+                if num and num <= maxEggNum and num > bestEggNum and EggCmds.IsUnlocked(eggId) then
+                    bestEggNum = num
+                    bestEggId = eggId
+                end
+            end
+
+            if bestEggId then
+                local ok, err = EggCmds.RequestPurchase(bestEggId, maxHatch)
+                if ok then
+                    log("Hatched: " .. tostring(bestEggId) .. " x" .. maxHatch)
+                elseif err then
+                    log("Hatch failed (" .. tostring(bestEggId) .. "): " .. tostring(err))
+                end
+            end
+        end)
+    end
+end)
+
+--// 7. Auto Equip Enchants (Highest Tier, Unequip mismatched/lower tier)
+task.spawn(function()
+    while task.wait(4) do
+        pcall(function()
+            local maxSlots = EnchantCmds.GetMaxEquippedEnchants() or 1
+            local equipped = EnchantCmds.GetEquipped() or {}
+            local desired = getgenv().Config.Enchants or {}
+
+            local function getBestAvailableUID(enchantId, excludeUIDs)
+                local owned = EnchantCmds.Get(enchantId)
+                local bestUID, bestTier = nil, -1
+                for uid, item in pairs(owned) do
+                    if not excludeUIDs[uid] then
+                        local tier = item:GetTier() or 1
+                        if tier > bestTier then
+                            bestTier = tier
+                            bestUID = uid
+                        end
+                    end
+                end
+                return bestUID, bestTier
+            end
+
+            local usedUIDs = {}
+            for slot = 1, maxSlots do
+                local uid = equipped[slot] or equipped[tostring(slot)]
+                if uid then
+                    local item = EnchantItem:Get(uid)
+                    local currentId = item and item:GetId()
+                    local currentTier = item and (item:GetTier() or 1) or 0
+                    local _, bestAvailTier = getBestAvailableUID(desired[slot] or "", usedUIDs)
+                    if currentId ~= desired[slot] or bestAvailTier > currentTier then
+                        EnchantCmds.Unequip(slot)
+                        log("Unequipped slot " .. slot .. " (" .. tostring(currentId) .. " T" .. currentTier .. ")")
+                        task.wait(0.2)
+                    else
+                        usedUIDs[uid] = true
+                    end
+                end
+            end
+
+            equipped = EnchantCmds.GetEquipped() or {}
+            for slot = 1, math.min(maxSlots, #desired) do
+                local wantedId = desired[slot]
+                if wantedId and not (equipped[slot] or equipped[tostring(slot)]) then
+                    local bestUID, bestTier = getBestAvailableUID(wantedId, usedUIDs)
+                    if bestUID then
+                        EnchantCmds.Equip(bestUID)
+                        usedUIDs[bestUID] = true
+                        log("Equipped slot " .. slot .. ": " .. wantedId .. " (Tier " .. bestTier .. ")")
+                        task.wait(0.25)
+                    end
+                end
+            end
+        end)
+    end
+end)
+
+--// 8. Auto Use Potions (Highest Tier), Fruits (item.id), Toys
+task.spawn(function()
+    while task.wait(4) do
+        pcall(function()
+            local save = Save.Get()
+            if not save or not save.Inventory then return end
+
+            -- Potions (Highest tier allowed by MasteryCmds.CanUsePotion, passing uid + amount=1)
+            for _, potionName in ipairs(getgenv().Config.Potions or {}) do
+                local has, activeTier = PotionCmds.Has(potionName)
+                local bestUID, bestTier = nil, 0
+                for uid, item in pairs(save.Inventory.Potion or {}) do
+                    if item.id == potionName then
+                        local t = item.tn or 1
+                        local canUse = MasteryCmds.CanUsePotion(t)
+                        if canUse and t > bestTier then
+                            bestTier = t
+                            bestUID = uid
+                        end
+                    end
+                end
+                if bestUID and (not has or bestTier > (activeTier or 0)) then
+                    PotionCmds.Consume(bestUID, 1)
+                    log("Used Potion: " .. potionName .. " (Tier " .. bestTier .. ")")
+                    task.wait(0.2)
+                end
+            end
+
+            -- Fruits (Keep always max stack via Fruits: Consume, 1 per fire)
+            for uid, item in pairs(save.Inventory.Fruit or {}) do
+                if item.id then
+                    local maxConsume = FruitCmds.GetMaxConsume(uid)
+                    if maxConsume and maxConsume > 0 then
+                        local amt = math.min(maxConsume, item._am or 1)
+                        if amt > 0 then
+                            for _ = 1, amt do
+                                Network.Fire("Fruits: Consume", uid, 1)
+                                task.wait(0.05)
+                            end
+                            log("Used Fruit: " .. item.id .. " x" .. amt)
+                        end
+                    end
+                end
+            end
+
+            -- Toys (Only use if not active, use full inventory amount)
+            local misc = save.Inventory.Misc or {}
+            local activeToys = save.Toys or {}
+            local toyRemotes = {
+                ["Toy Bone"] = "ToyBone_Consume",
+                ["Toy Ball"] = "ToyBall_Consume",
+                ["Squeaky Toy"] = "SqueakyToy_Consume",
+            }
+            for toyName, remoteName in pairs(toyRemotes) do
+                local isActive = activeToys[toyName] and activeToys[toyName] > 0
+                if not isActive then
+                    for _, item in pairs(misc) do
+                        if item.id == toyName and (item._am or 1) > 0 then
+                            local amt = item._am or 1
+                            local ok = Network.Invoke(remoteName, amt)
+                            if ok then
+                                log("Used " .. toyName .. " x" .. amt)
+                            end
+                            break
+                        end
+                    end
+                end
+            end
+        end)
+    end
+end)
+
+--// 9. Auto Open Bundles / Gifts / Lootboxes
+task.spawn(function()
+    while task.wait(3) do
+        pcall(function()
+            local save = Save.Get()
+            if not save or not save.Inventory then return end
+
+            for _, giftName in ipairs(getgenv().Config.AutoOpen or {}) do
+                for _, item in pairs(save.Inventory.Misc or {}) do
+                    if item.id == giftName and (item._am or 1) > 0 then
+                        local amt = math.min(item._am or 1, 50)
+                        local ok = Network.Invoke("GiftBag_Open", giftName, amt)
+                        log("Opened Gift/Bundle: " .. giftName .. " x" .. amt .. " -> " .. tostring(ok))
+                        task.wait(0.2)
+                    end
+                end
+            end
+
+            for _, boxName in ipairs(getgenv().Config.Lootbox or {}) do
+                for _, item in pairs(save.Inventory.Lootbox or {}) do
+                    if item.id == boxName then
+                        LootboxCmds.Open(item, 1)
+                        log("Opened Lootbox: " .. boxName)
+                        task.wait(0.2)
+                    end
+                end
+            end
+        end)
+    end
+end)
+
+--// 10. Auto Use TNT Crate, Lucky Block, Coin Jar, Comet
+task.spawn(function()
+    while task.wait(5) do
+        pcall(function()
+            local save = Save.Get()
+            if not save or not save.Inventory or not save.Inventory.Misc then return end
+
+            local autoUseSet = {}
+            for _, v in ipairs(getgenv().Config.AutoUse or {}) do
+                autoUseSet[v] = true
+            end
+
+            for uid, item in pairs(save.Inventory.Misc) do
+                if item.id == "TNT Crate" and getgenv().Config.UseTNTcrate then
+                    local ok = Network.Invoke("TNT_Crate_Consume", uid)
+                    log("Used TNT Crate -> " .. tostring(ok))
+                    task.wait(6)
+                elseif item.id == "Mini Lucky Block" and autoUseSet["MiniLuckyBlock"] then
+                    local ok = Network.Invoke("MiniLuckyBlock_Consume", uid)
+                    log("Used Mini Lucky Block -> " .. tostring(ok))
+                    task.wait(0.5)
+                elseif (item.id == "Basic Coin Jar" or item.id == "Giant Coin Jar" or item.id == "Magic Coin Jar") and autoUseSet["CoinJar"] then
+                    local ok = Network.Invoke("CoinJar_Spawn", uid)
+                    log("Used " .. item.id .. " -> " .. tostring(ok))
+                    task.wait(0.5)
+                elseif item.id == "Comet" and autoUseSet["Comet"] then
+                    local ok = Network.Invoke("Comet_Spawn", uid)
+                    log("Used Comet -> " .. tostring(ok))
+                    task.wait(0.5)
+                end
+            end
+        end)
+    end
+end)
+
+--// 11. Auto Flag & Sprinkler (Zone 99 Only)
+task.spawn(function()
+    while task.wait(5) do
+        pcall(function()
+            local zone99Id = ZonesUtil.GetZoneFromNumber(MAX_WORLD1_ZONE)
+            if not zone99Id then return end
+
+            if not ZoneFlagCmds.GetActiveFlag(zone99Id) then
+                local save = Save.Get()
+                local misc = save and save.Inventory and save.Inventory.Misc or {}
+                for _, flagName in ipairs(getgenv().Config.ConsumeFlag or {}) do
+                    local flagUID = nil
+                    for uid, item in pairs(misc) do
+                        if item.id == flagName then
+                            flagUID = uid
+                            break
+                        end
+                    end
+                    if flagUID then
+                        local ok, err = FlexibleFlagCmds.Consume(flagName, flagUID, 1)
+                        log("Placed Flag (" .. flagName .. ") -> " .. tostring(ok) .. " " .. tostring(err or ""))
+                        if ok then break end
+                        task.wait(0.2)
+                    end
+                end
+            end
+
+            if getgenv().Config.UseSprinkler and not SprinklerCmds.GetActiveSprinkler(zone99Id) then
+                local save = Save.Get()
+                local misc = save and save.Inventory and save.Inventory.Misc or {}
+                for uid, item in pairs(misc) do
+                    if item.id == "Breakable Sprinkler" then
+                        local ok, err = SprinklerCmds.Consume("Breakable Sprinkler", uid, 1)
+                        log("Placed Sprinkler -> " .. tostring(ok) .. " " .. tostring(err or ""))
+                        break
+                    end
+                end
+            end
+        end)
+    end
+end)
+
+--// 12. Auto Claim Mail
+task.spawn(function()
+    while true do
+        if getgenv().Config.AutoClaimMail then
+            pcall(function()
+                local mailData = Network.Invoke("Mailbox: Request")
+                if mailData and mailData.Inbox and #mailData.Inbox > 0 then
+                    local ok, err = Network.Invoke("Mailbox: Claim All")
+                    log("Claimed Mailbox (" .. #mailData.Inbox .. " items) -> " .. tostring(ok) .. " " .. tostring(err or ""))
+                end
+            end)
+        end
+        task.wait(60)
+    end
+end)
+
+--// 13. Auto Claim All Ranks (every 360s)
+task.spawn(function()
+    while true do
+        if getgenv().Config.AutoClaimRanks then
+            pcall(function()
+                Network.Fire("Ranks_ClaimAll")
+                log("Claimed All Ranks Rewards")
+            end)
+        end
+        task.wait(360)
+    end
+end)
