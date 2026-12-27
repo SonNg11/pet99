@@ -635,3 +635,29 @@ task.spawn(function()
         task.wait(360)
     end
 end)
+
+--// 14. Auto Claim Free Gifts (Free Rewards 1..12)
+task.spawn(function()
+    while true do
+        if getgenv().Config.AutoClaimFreeGift then
+            pcall(function()
+                local save = Save.Get()
+                if not save then return end
+                local freeTime = save.FreeGiftsTime or 0
+                local redeemed = save.FreeGiftsRedeemed or {}
+
+                for id, giftDir in pairs(Directory.FreeGifts) do
+                    local isRedeemed = redeemed[id] or redeemed[tostring(id)] or (table.find(redeemed, id) ~= nil)
+                    if not isRedeemed and (giftDir.WaitTime or 0) <= freeTime then
+                        local ok = Network.Invoke("Redeem Free Gift", id)
+                        if ok then
+                            log("Claimed Free Gift #" .. tostring(id))
+                        end
+                        task.wait(0.25)
+                    end
+                end
+            end)
+        end
+        task.wait(15)
+    end
+end)
