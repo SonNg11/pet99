@@ -546,7 +546,7 @@ task.spawn(function()
                 if item.id == "TNT Crate" and getgenv().Config.UseTNTcrate then
                     local ok = Network.Invoke("TNT_Crate_Consume", uid)
                     log("Used TNT Crate -> " .. tostring(ok))
-                    task.wait(6)
+                    task.wait(5)
                 elseif item.id == "Mini Lucky Block" and autoUseSet["MiniLuckyBlock"] then
                     local ok = Network.Invoke("MiniLuckyBlock_Consume", uid)
                     log("Used Mini Lucky Block -> " .. tostring(ok))
