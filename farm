@@ -1,3 +1,4 @@
+
 repeat task.wait() until game:IsLoaded()
 
 local Players = game:GetService("Players")
@@ -87,18 +88,17 @@ pcall(function()
     log("Anti-AFK enabled")
 end)
 
---// 1. FPS Cap & CPUSaver (after 13s)
+--// 1. FPS Cap & CPUSaver (immediate)
 if getgenv().Config.FPSCap and setfpscap then
     pcall(setfpscap, getgenv().Config.FPSCap)
 end
 
 if getgenv().Config.CPUSaver then
     task.spawn(function()
-        task.wait(13)
         pcall(function()
             loadstring(game:HttpGet("https://raw.githubusercontent.com/SonNg20/DeepSeaComunity/refs/heads/main/FPS"))()
         end)
-        log("CPUSaver activated after 13s")
+        log("CPUSaver activated immediately")
     end)
 end
 
@@ -607,7 +607,7 @@ task.spawn(function()
                 if item.id == "TNT Crate" and getgenv().Config.UseTNTcrate then
                     local ok = Network.Invoke("TNT_Crate_Consume", uid)
                     log("Used TNT Crate -> " .. tostring(ok))
-                    task.wait(5)
+                    task.wait(6)
                 elseif (item.id == "Mini Lucky Block" or item.id == "MiniLuckyBlock") and autoUseSet["MiniLuckyBlock"] then
                     spawnAndClearLuckyBlock(uid)
                     task.wait(0.5)
@@ -719,5 +719,67 @@ task.spawn(function()
             end)
         end
         task.wait(15)
+    end
+end)
+
+--// 15. Auto Server Hop if another player is farming at Zone 99
+local TeleportService = game:GetService("TeleportService")
+local HttpService = game:GetService("HttpService")
+local isHopping = false
+
+local function hopServer()
+    if isHopping then return end
+    isHopping = true
+    log("Another player detected in Zone 99! Hopping server...")
+
+    local ok = pcall(function()
+        local url = string.format(
+            "https://games.roblox.com/v1/games/%d/servers/Public?sortOrder=Asc&limit=100",
+            game.PlaceId
+        )
+        local raw = game:HttpGet(url)
+        local data = HttpService:JSONDecode(raw)
+        if data and data.data then
+            for _, srv in ipairs(data.data) do
+                if srv.id and srv.id ~= game.JobId and (srv.playing or 0) < (srv.maxPlayers or 0) then
+                    TeleportService:TeleportToPlaceInstance(game.PlaceId, srv.id, LocalPlayer)
+                    return
+                end
+            end
+        end
+        TeleportService:Teleport(game.PlaceId, LocalPlayer)
+    end)
+
+    if not ok then
+        pcall(function()
+            TeleportService:Teleport(game.PlaceId, LocalPlayer)
+        end)
+    end
+
+    task.wait(10)
+    isHopping = false
+end
+
+task.spawn(function()
+    while true do
+        if getgenv().Config.AutoHopZone99 and not isHopping then
+            pcall(function()
+                local zone99Id = ZonesUtil.GetZoneFromNumber(MAX_WORLD1_ZONE)
+                local zone99CF = zone99Id and getBreakZoneCFrame(zone99Id)
+                if not zone99CF then return end
+
+                for _, plr in ipairs(Players:GetPlayers()) do
+                    if plr ~= LocalPlayer and plr.Character then
+                        local otherHRP = plr.Character:FindFirstChild("HumanoidRootPart")
+                        if otherHRP and (otherHRP.Position - zone99CF.Position).Magnitude <= 100 then
+                            log("Detected player at Zone 99: " .. plr.Name)
+                            hopServer()
+                            break
+                        end
+                    end
+                end
+            end)
+        end
+        task.wait(5)
     end
 end)
