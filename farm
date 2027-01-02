@@ -1,6 +1,6 @@
 getgenv().Config = {
-    FPSCap = 60, -- FPScap
-    CPUSaver = false,
+    FPSCap = 8, -- FPScap
+    CPUSaver = true,
     Enchants = {},
     AutoOpen = { "Charm Stone","Potion Bundle", "Enchant Bundle", "Toy Bundle", "Fruit Bundle", "Flag Bundle", "Large Enchant Bundle", "Large Potion Bundle",}, -- // Opening Gifts
     Lootbox = {}, -- // Opening Lootbox
